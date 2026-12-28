@@ -48,6 +48,10 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class ReaderNativeWindow {
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern bool GetExitCodeProcess(IntPtr process, out uint status);
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern uint WaitForSingleObject(IntPtr process, uint millis);
+    [DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(IntPtr h);
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
@@ -73,7 +77,8 @@ $env:CLAUDE_CONFIG_DIR = Join-Path $root 'claude'
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
 $utf8 = New-Object Text.UTF8Encoding($false)
 $stages = New-Object System.Collections.Generic.List[object]
-$knownDocument = "# Synthetic rehearsal`n`nOriginal bytes must survive activation and rollback.`n"
+$bodyMarker="LifecycleBody"+[Guid]::NewGuid().ToString("n")
+$knownDocument = "# Synthetic rehearsal`n`n$bodyMarker`n`nOriginal bytes must survive activation and rollback.`n"
 $recordBody = 'Synthetic cross-version memory: original.'
 $updatedBody = 'Synthetic cross-version memory: candidate update.'
 $memoryId = $null
@@ -119,23 +124,44 @@ function Wait-MainWindow([string]$expectedFile,[string]$label,[int]$seconds=75) 
     }
     throw ("No qualifying production main window for {0}. Expected {1}. Last observed: {2}" -f $label,$expectedFile,(ConvertTo-Json -InputObject @($observed) -Depth 7 -Compress))
 }
+function Confirm-Body([Diagnostics.Process]$app,[string]$label) {
+    $probeProgram=Join-Path $PSScriptRoot 'test-native-uia-render.ps1'
+    $winPS=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $evidence=Join-Path $root ([Guid]::NewGuid().ToString('n')+'.json')
+    $argsList=@('-NoProfile','-NonInteractive','-MTA','-File',('"'+$probeProgram+'"'),'-ProbePid',([string]$app.Id),'-ExpectedExe',('"'+$app.Path+'"'),'-Marker',$bodyMarker,'-ProbeReport',('"'+$evidence+'"'),'-TimeoutSeconds','35')
+    $watcher=Start-Process -FilePath $winPS -ArgumentList $argsList -NoNewWindow -PassThru
+    if (-not $watcher.WaitForExit(55000)) {$watcher.Kill();$watcher.WaitForExit()}
+    $verified=$false; $proof=$null
+    if (Test-Path -LiteralPath $evidence) {
+        $proof=Get-Content -Raw -LiteralPath $evidence | ConvertFrom-Json
+        $verified=($proof.result -ceq 'PASS' -and $proof.proof.observed -ceq $bodyMarker)
+    }
+    $stages.Add([ordered]@{stage=$label;visibleBody=$verified;method=$proof.proof.method;renderBounds=$proof.proof.bounds})
+    if (-not $verified){Write-Warning "$label did not prove visible Markdown; continuing the independent data/launch checks."}
+}
 function Close-MainWindow([Diagnostics.Process]$app,[string]$label) {
     $app.Refresh()
     Assert-True (-not $app.HasExited) "$label exited before a clean close."
-    Assert-True ($app.CloseMainWindow()) "$label could not receive WM_CLOSE."
-    $didClose=$app.WaitForExit(30000)
-    if (-not $didClose) {
-        # Preserve an honest native close failure, while allowing independent
-        # migration/data coverage to proceed on our identified disposable exe.
-        $image=$app.Path; Assert-True ($image -and $image.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) 'Unexpected executable path; will not stop it.'
-        $message="$label did not exit in 30 seconds after WM_CLOSE; controlled stop used on the isolated test process."
-        Write-Warning $message
-        $stages.Add([ordered]@{stage=$label; cleanExit=$false; warning=$message})
-        $app.Kill(); $app.WaitForExit()
-    } else {
-        Assert-True ($app.ExitCode -eq 0) "$label exited with code $($app.ExitCode)."
-        $stages.Add([ordered]@{stage=$label; cleanExit=$true; exitCode=$app.ExitCode})
-    }
+    # Retain a read/synchronize process handle before sending WM_CLOSE. .NET's
+    # late Get-Process.ExitCode may be null for a non-child process after exit.
+    $native=[ReaderNativeWindow]::OpenProcess(0x00101000,$false,$app.Id)
+    Assert-True ($native -ne [IntPtr]::Zero) "$label could not open a scoped query/synchronization handle."
+    try {
+        Assert-True ($app.CloseMainWindow()) "$label could not receive WM_CLOSE."
+        $didClose=([ReaderNativeWindow]::WaitForSingleObject($native,30000) -eq 0)
+        if (-not $didClose) {
+            $image=$app.Path
+            Assert-True ($image -and $image.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) 'Unexpected executable path; will not stop it.'
+            $message="$label did not exit in 30 seconds after WM_CLOSE; controlled stop used on isolated test process."
+            Write-Warning $message
+            $stages.Add([ordered]@{stage=$label;cleanExit=$false;warning=$message})
+            $app.Kill();$app.WaitForExit()
+        } else {
+            [uint32]$processCode=0
+            $validCode=[ReaderNativeWindow]::GetExitCodeProcess($native,[ref]$processCode)
+            $stages.Add([ordered]@{stage=$label;cleanExit=($validCode -and $processCode -eq 0);confirmedExitCode=$validCode;exitCode=$processCode})
+        }
+    } finally {$null=[ReaderNativeWindow]::CloseHandle($native)}
     for ($i=0; $i -lt 20 -and @(ReaderProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 250 }
     Assert-True (@(ReaderProcesses).Count -eq 0) "$label left another Reader process."
 }
@@ -225,6 +251,7 @@ try {
     $stage = 'official old executable window'
     $started = Start-Reader $entry -openFixture
     $app = Wait-MainWindow $entry $stage
+    Confirm-Body $app $stage
     $stage = 'old companion creates real memory'
     $record = Invoke-Companion $existing 'save' @{kind='memory'; title='Synthetic rehearsal memory'; body=$recordBody; sharing='global'; source='synthetic native rehearsal'}
     $memoryId = $record.id
@@ -254,6 +281,7 @@ try {
     $stage = 'original main executable forwards to candidate'
     $forwarder = Start-Reader $entry -openFixture
     $app = Wait-MainWindow $candidateExe $stage
+    Confirm-Body $app $stage
     Assert-True ($forwarder.WaitForExit(10000) -and $forwarder.ExitCode -eq 0) 'Original entry process did not finish forwarding cleanly.'
     Assert-True ($forwarder.Id -ne $app.Id) 'Expected a new candidate process.'
     Assert-Data $next $updatedBody 2 'forwarded candidate data'
@@ -264,20 +292,21 @@ try {
     Move-Item -LiteralPath $pointerPath -Destination (Join-Path $updateDir 'latest-before-rollback.json')
     $started = Start-Reader $entry -openFixture
     $app = Wait-MainWindow $entry $stage
+    Confirm-Body $app $stage
     Assert-Data $existing $updatedBody 2 'old companion reads candidate data after rollback'
     Close-MainWindow $app 'rolled-back official executable'
     Assert-Manifest $existing $oldVersion
     Assert-Manifest $next $candidateVersion
     Assert-True ((Hash-File $entry) -ceq $originalHash -and (Hash-File $candidateExe) -ceq $candidateHash) 'Production binary contents changed.'
     $stage = 'complete'
-    $closeWarnings=@($stages | Where-Object { $_.Contains('cleanExit') -and -not $_.cleanExit })
-    $outcome=if ($closeWarnings.Count) {'PARTIAL: window/data transitions completed; graceful exit did not always pass'} else {'PASS'}
+    $closeWarnings=@($stages | Where-Object { ($_.Contains('cleanExit') -and -not $_.cleanExit) -or ($_.Contains('visibleBody') -and -not $_.visibleBody) })
+    $outcome=if ($closeWarnings.Count) {'PARTIAL: window/data transitions completed; a close or rendered-content check did not pass'} else {'PASS'}
     [ordered]@{
         result=$outcome; old=$oldVersion; candidate=$candidateVersion; officialZipSha256=$oldZipHash
         verified=$stages
-        notTested=@('Content rendering or visual correctness within the native window','GUI settings or document interactions','MCP stdio protocol (used real shipped CLI)','Live signed remote update delivery','Application signing')
+        notTested=@('Pixel or screenshot correctness beyond the visible Markdown accessibility marker','GUI settings or document interactions','MCP stdio protocol (used real shipped CLI)','Live signed remote update delivery','Application signing')
     } | ConvertTo-Json -Depth 10
-    if ($closeWarnings.Count) { throw ('Native close warnings: '+$closeWarnings.Count) }
+    if ($closeWarnings.Count) { throw ('Native close or rendering checks not passed: '+$closeWarnings.Count) }
 } catch {
     $diagnostic = $_.Exception.Message
     [ordered]@{ result='FAIL'; failedStage=$stage; diagnostic=$diagnostic; observed=$stages; warning='No full upgrade/rollback success is inferred from partial observations.' } | ConvertTo-Json -Depth 10
