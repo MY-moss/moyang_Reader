@@ -16,11 +16,21 @@ export const themeTokens = [
   "--accent-soft",
 ];
 const versionPattern = /^\d+\.\d+\.\d+$/;
+// The registry keeps stable package versions; a locally imported skill may
+// require the exact prerelease host that created it.
+const hostVersionPattern = /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
 export function compareVersions(a: string, b: string) {
-  const left = a.split(".").map(Number),
-    right = b.split(".").map(Number);
+  const [aCore, aPre] = a.split("-"),
+    [bCore, bPre] = b.split("-");
+  const left = aCore.split(".").map(Number),
+    right = bCore.split(".").map(Number);
   for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
-  return 0;
+  if (aPre === bPre) return 0;
+  if (!aPre || !bPre) return aPre ? -1 : 1;
+  const [aStage, aBuild] = aPre.split("."),
+    [bStage, bBuild] = bPre.split(".");
+  if (aStage !== bStage) return aStage < bStage ? -1 : 1;
+  return Number(aBuild) - Number(bBuild);
 }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("扩展内容必须是一个对象。");
@@ -59,7 +69,7 @@ export function validatePackage(value: unknown): ExtensionPackage {
     text(p[key], label);
   if (!/^[a-z0-9][a-z0-9._-]{1,99}$/.test(p.id as string))
     throw new Error("扩展 ID 仅支持小写字母、数字、点、横线和下划线。");
-  if (!versionPattern.test(p.version as string) || !versionPattern.test(p.minAppVersion as string))
+  if (!versionPattern.test(p.version as string) || !hostVersionPattern.test(p.minAppVersion as string))
     throw new Error("版本格式应为三段数字，例如 1.0.0。");
   if (p.homepage !== undefined && (typeof p.homepage !== "string" || !/^https?:\/\//.test(p.homepage)))
     throw new Error("扩展来源网址无效。");

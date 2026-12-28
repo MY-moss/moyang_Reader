@@ -6,12 +6,25 @@ function overview({ text, title, analysis, format }: ExtensionInput): ExtensionO
   const words = (text.match(/[a-zA-Z]+(?:['’-][a-zA-Z]+)*/g) ?? []).length;
   const headings = format === "markdown" ? (analysis?.headings ?? []) : [];
   const minutes = Math.max(1, Math.ceil(chinese / 400 + words / 200));
+  const headingLabel = (heading: { depth: number; text: string }) =>
+    `${"#".repeat(heading.depth)} ${heading.text.replace(/\s+/g, " ").trim() || "（空标题）"}`;
   return {
     report:
       `${title}\n\n中文字符：${chinese}\n英文词数：${words}\n预计阅读：${minutes} 分钟\n\n` +
       (headings.length
         ? `文档大纲\n${headings.map((heading) => `${"#".repeat(heading.depth)} ${heading.text}`).join("\n")}`
         : "未找到 Markdown 标题。"),
+    ...(headings.length
+      ? {
+          findings: headings.map(({ line, from, to, depth, text }) => ({
+            line,
+            from,
+            to,
+            label: headingLabel({ depth, text }),
+          })),
+          files: [{ name: "文档大纲.md", content: headings.map(headingLabel).join("\n\n") + "\n" }],
+        }
+      : {}),
   };
 }
 function tidy({ text, analysis }: ExtensionInput): ExtensionOutput {
@@ -202,9 +215,10 @@ export const basicReaders: ExtensionPackage[] = [
   {
     id: "moyang.reading-report",
     name: "阅读概览",
-    description: "统计中文字符、英文词数、标题与阅读时间，并列出文档大纲。",
+    version: "1.0.2",
+    description: "统计中文字符、英文词数、标题与阅读时间，并列出可定位、导出的文档大纲。",
     readme:
-      "打开一份文档，运行“生成阅读概览”。只读取当前页，不修改内容，不联网。Markdown 大纲识别正式标题，忽略代码示例与文档属性。阅读时长按每分钟约 400 个汉字或 200 个英文词估算。",
+      "打开一份文档，运行“生成阅读概览”。只读取当前页，不修改内容，不联网。Markdown 大纲识别正式标题，忽略代码示例与文档属性。点击每个标题条目可定位原文，也可以单独导出 Markdown 大纲。阅读时长按每分钟约 400 个汉字或 200 个英文词估算。",
     formats: ["markdown", "text", "docx"],
     command: { id: "report", name: "生成阅读概览" },
     run: overview,
@@ -212,6 +226,7 @@ export const basicReaders: ExtensionPackage[] = [
   {
     id: "moyang.tidy-markdown",
     name: "段落留白整理",
+    version: "1.0.1",
     description: "把连续多余空行收为一个段落间隔，保留代码块、文档属性、硬换行与原换行格式。",
     readme:
       "运行后先显示修改前后内容，采用后可用原有撤销恢复。仅整理 Markdown/TXT 的多余空行，不重排文字或更改链接；Markdown 的围栏代码、缩进代码和文档属性保持原样。",
@@ -219,10 +234,10 @@ export const basicReaders: ExtensionPackage[] = [
     command: { id: "tidy", name: "整理段落留白", modifiesDocument: true },
     run: tidy,
   },
-].map(({ command, run, ...metadata }) => ({
+].map(({ command, run, version, ...metadata }) => ({
   ...metadata,
   format: "moyang-extension",
-  version: "1.0.1",
+  version,
   minAppVersion: "0.17.0",
   kind: "reader",
   author: "Moyang",

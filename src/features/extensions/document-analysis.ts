@@ -24,7 +24,8 @@ export function analyzeDocument(text: string): ExtensionDocumentAnalysis {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
   });
   visit(tree, (node) => {
-    if (["code", "yaml", "toml"].includes(node.type)) result.protectedRanges!.push(location(node));
+    // Raw HTML (notably preformatted content and comments) can contain significant blank lines too.
+    if (["code", "yaml", "toml", "html"].includes(node.type)) result.protectedRanges!.push(location(node));
     if (node.type === "heading") result.headings.push({ ...location(node), depth: node.depth, text: plain(node) });
     if (node.type === "listItem" && typeof node.checked === "boolean") {
       const paragraph = node.children.find((child) => child.type === "paragraph");

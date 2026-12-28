@@ -1,6 +1,6 @@
 [package]
 name = "moyang-reader"
-version = "0.18.1"
+version = "0.18.2-rc.1"
 description = "A fast local document reader"
 authors = ["Moyang"]
 edition = "2021"

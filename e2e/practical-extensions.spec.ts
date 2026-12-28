@@ -76,6 +76,25 @@ test("link and document reports remain readable in both themes and narrow window
   await expect(page.getByRole("button", { name: "运行：检查文档结构", exact: true })).toBeHidden();
 });
 
+test("reading overview provides exact heading navigation and a downloadable outline", async ({ page }) => {
+  await openMarkdown(page);
+  await install(page, "阅读概览");
+  await page.getByRole("button", { name: "运行：生成阅读概览", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("文档大纲");
+  await expect(dialog.getByRole("list", { name: "原文条目" }).getByRole("button")).toHaveCount(2);
+  await page.getByText("文档大纲.md · 预览", { exact: true }).click();
+  await expect(dialog.locator(".extension-files")).toContainText("### 后续");
+  const downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "下载 文档大纲.md", exact: true }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe("文档大纲.md");
+  expect(await fs.readFile((await download.path())!, "utf8")).toBe("# 阅读计划\n\n### 后续\n");
+  await dialog.getByRole("button", { name: /第 6 行.*### 后续/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("### 后续");
+});
+
 test("reader commands explain the required format and stay disabled without a document", async ({ page }) => {
   await page.goto("/");
   await install(page, "待办提取");

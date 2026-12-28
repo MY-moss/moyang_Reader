@@ -52,6 +52,24 @@ it("builds the overview from real Markdown headings rather than nested code exam
   expect(result.report).not.toContain("# code comment");
   expect(result.report).not.toContain("# another example");
   expect(result.report).not.toContain("# 属性");
+  expect(result.findings?.map((item) => ({ label: item.label, source: text.slice(item.from, item.to) }))).toEqual([
+    { label: "# 文档主题", source: "文档主题\n========" },
+    { label: "## 真实章节", source: "## **真实**章节" },
+  ]);
+  expect(result.files).toEqual([{ name: "文档大纲.md", content: "# 文档主题\n\n## 真实章节\n" }]);
+  expect(result.replacement).toBeUndefined();
+});
+
+it("locates duplicate, empty and multiline headings without losing exact CRLF source ranges", async () => {
+  const text = "# 重复\r\n\r\n## 重复\r\n\r\n###\r\n\r\n另一行\r\n标题\r\n=======\r\n";
+  const result = await run("reading-report", text);
+  expect(result.findings?.map(({ label, line, from, to }) => [label, line, text.slice(from, to)])).toEqual([
+    ["# 重复", 1, "# 重复"],
+    ["## 重复", 3, "## 重复"],
+    ["### （空标题）", 5, "###"],
+    ["# 另一行 标题", 7, "另一行\r\n标题\r\n======="],
+  ]);
+  expect(result.files?.[0].content).toContain("# 另一行 标题\n");
 });
 
 it("preserves literal frontmatter, indented code, fenced code, hard breaks and line endings", async () => {
@@ -75,10 +93,25 @@ it("still processes plain text and empty documents without Markdown analysis", a
   expect((await run("tidy-markdown", "")).replacement).toBe("");
   expect((await run("reading-report", "中文 text", "text")).report).toContain("中文字符：2\n英文词数：1");
   expect((await run("reading-report", "Word 中文 text", "docx")).report).toContain("中文字符：2\n英文词数：2");
+  expect((await run("reading-report", "# Not a Markdown heading", "text")).findings).toBeUndefined();
+  expect((await run("reading-report", "普通段落")).files).toBeUndefined();
 });
 
 it("preserves TOML frontmatter blank lines while tidying the surrounding prose", async () => {
   const attributes = '+++\ndescription = """\nfirst\n\n\nsecond\n"""\n+++';
   const result = await run("tidy-markdown", attributes + "\n\n\n正文\n");
   expect(result.replacement).toBe(attributes + "\n\n正文\n");
+});
+
+it("does not collapse significant blank lines within raw HTML blocks or comments", async () => {
+  for (const ending of ["\n", "\r\n"]) {
+    const protectedSections = [
+      ["<pre>", "line 1", "", "", "line 2", "</pre>"],
+      ["<!--", "comment", "", "", "content", "-->"],
+      ["<textarea>", "line 1", "", "", "line 2", "</textarea>"],
+    ].map((lines) => lines.join(ending));
+    const text = protectedSections.join(ending.repeat(3)) + ending.repeat(3) + "正文" + ending;
+    const result = await run("tidy-markdown", text);
+    expect(result.replacement).toBe(protectedSections.join(ending.repeat(2)) + ending.repeat(2) + "正文" + ending);
+  }
 });

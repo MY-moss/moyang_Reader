@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { builtInCatalog } from "./catalog";
-import { compatiblePackage, parseCatalog, readExtensionFile, validatePackage } from "./package";
+import { compareVersions, compatiblePackage, parseCatalog, readExtensionFile, validatePackage } from "./package";
 const version = __MOYANG_VERSION__;
 
 describe("extension package interoperability", () => {
+  it("orders release candidates numerically and before the corresponding stable host", () => {
+    expect(compareVersions("0.18.1", "0.18.2-rc.1")).toBeLessThan(0);
+    expect(compareVersions("0.18.2-rc.10", "0.18.2-rc.9")).toBeGreaterThan(0);
+    expect(compareVersions("0.18.2-beta.2", "0.18.2-rc.1")).toBeLessThan(0);
+    expect(compareVersions("0.18.2", "0.18.2-rc.1")).toBeGreaterThan(0);
+    expect(compareVersions("0.18.2-rc.1", "0.18.2-rc.1")).toBe(0);
+  });
   it("accepts extensions requiring the version of the running application", async () => {
     expect(compatiblePackage({ ...builtInCatalog[0], minAppVersion: version })).toBe(true);
     const body = "---\nname: local-reading\ndescription: 阅读资料\n---\n\n方法";

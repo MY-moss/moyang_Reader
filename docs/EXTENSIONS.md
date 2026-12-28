@@ -35,6 +35,8 @@
 
 0.17 更新了「阅读概览」和「段落留白整理」至 1.0.1，可在更新列表逐项安装。阅读概览按正式 Markdown 标题生成大纲，支持下划线形式的标题，忽略嵌套代码示例；留白整理保留 Markdown 围栏代码、缩进代码和 YAML/TOML 文档属性里的空行，也保留原有换行与硬换行。
 
+阅读概览 1.0.2 保留原有统计与报告，新增标题条目定位及独立 Markdown 大纲下载。没有标题的普通文档仍可查看统计。应用端的 Markdown 分析还会保护原始 HTML（如 `<pre>` 与 HTML 注释）内部的空行，让已经安装的段落留白整理插件无需重新安装即可保留这些内容。
+
 ## 技能更新和 MCP
 
 技能沿用现有版本、资源与检索，不新增第二套技能库。作者新版会检查上次安装对应的修订号；你或 Agent 改进过的内容不会被覆盖，可选择保留原技能并安装副本。卸载扩展记录不会删除技能和历史，归档或删除在 AI 空间完成。整体迁移时同时备份 AI 空间。
@@ -75,7 +77,7 @@ JSON 包必填 `format: moyang-extension`、稳定 `id`、`name`、三段数字 
 
 0.14 新增可选 `documentAnalysis: true`（最低宿主版本必须设为 `0.14.0`）。处理 Markdown 时，宿主在 Worker 内提供 `input.analysis`：`headings`、`tasks`、`links`、`tables`。使用正式 Markdown/GFM 解析，忽略代码块和 frontmatter；每项含 `line`（从 1 开始）、`from`/`to`（原始文字的 UTF-16 起止偏移）。标题另含 `depth,text`，任务含 `checked,text`，链接含 `text,url,image`，表格含二维 `rows`。其他格式不提供该字段，插件应声明适用格式。
 
-0.17 的分析结果另提供 `protectedRanges`，包含代码块和 YAML/TOML 属性块的原文位置，便于修改命令保留这些区域。依赖此字段的插件应声明最低宿主版本 `0.17.0`。
+0.17 的分析结果另提供 `protectedRanges`，包含代码块和 YAML/TOML 属性块的原文位置，便于修改命令保留这些区域；新版宿主也包括原始 HTML 节点。依赖此字段的插件应声明最低宿主版本 `0.17.0`，旧宿主并未保护 HTML。
 
 新增输出：`findings?: {label,detail?,line,from,to}[]` 与 `files?: {name,content}[]`。前者由宿主定位原文，后者仅在用户选择后保存；支持 Markdown、TXT、CSV，同次最多 32 个、合计 16 MiB 的文本文件。文件名必须唯一且不带路径。无效位置或文件格式会显示错误，不执行文件写入。旧的 report/replacement 插件保持兼容。
 
