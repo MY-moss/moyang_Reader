@@ -29,7 +29,7 @@ export function SettingsContent(p: TopBarProps & { section?: string; onSectionCh
             : "设置已保存到本机";
   return (
     <div className="settings-content">
-      {p.section === "storage" && <StorageSettings beforeRestart={p.onPrepareForRestart} />}
+      {p.section === "storage" && <StorageSettings locale={p.locale} beforeRestart={p.onPrepareForRestart} />}
       {p.section === "services" && <AiServiceSettings onStorage={() => p.onSectionChange?.("storage")} />}
       <section hidden={Boolean(p.section && p.section !== "updates")} className="settings-section">
         <h3>{en ? "App updates" : "应用更新"}</h3>

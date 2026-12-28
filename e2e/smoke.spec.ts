@@ -1141,6 +1141,11 @@ test("switches and remembers the core interface locale", async ({ page }) => {
   await openSettingsMenu(page, "Settings");
   await page.getByRole("button", { name: "General & privacy", exact: true }).click();
   await expect(page.getByLabel("Interface language")).toHaveValue("en-US");
+  await page.getByRole("button", { name: "Storage locations", exact: true }).click();
+  const storage = page.getByRole("region", { name: "Storage locations", exact: true });
+  await expect(storage.getByRole("heading", { name: "Storage locations" })).toBeVisible();
+  await expect(storage).toContainText("To choose a drive or move data, open the Windows desktop app.");
+  await expect(storage.getByRole("button", { name: "Save and move" })).toHaveCount(0);
 });
 
 test("keeps remote images off until the local privacy setting is enabled", async ({ page }) => {

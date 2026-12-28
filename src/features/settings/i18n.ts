@@ -1,6 +1,9 @@
+import { storageMessages, type StorageKey } from "./storage-messages";
+
 export type Locale = "zh-CN" | "en-US";
 
 export type MessageKey =
+  | StorageKey
   | "quick.title"
   | "quick.search"
   | "quick.placeholder"
@@ -77,6 +80,7 @@ export type MessageKey =
 
 const messages: Record<Locale, Record<MessageKey, string>> = {
   "zh-CN": {
+    ...storageMessages["zh-CN"],
     "quick.title": "快速打开",
     "quick.search": "快速打开文档",
     "quick.placeholder": "输入文件名或路径…",
@@ -152,6 +156,7 @@ const messages: Record<Locale, Record<MessageKey, string>> = {
     "settings.language.en": "English",
   },
   "en-US": {
+    ...storageMessages["en-US"],
     "quick.title": "Quick open",
     "quick.search": "Quick open document",
     "quick.placeholder": "Search by filename or path…",
