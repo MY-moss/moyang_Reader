@@ -1,0 +1,52 @@
+name: Official 0.18.1 Windows control
+on:
+  push:
+    branches: [qa/reader-0182-windows-control]
+    paths: [.github/workflows/reader-0182-control.yml]
+permissions: {contents: read}
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Launch verified official ZIP in isolated Windows session
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'reader-official-control'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          $zip=Join-Path $root 'official.zip'
+          Invoke-WebRequest 'https://github.com/MY-moss/moyang_Reader/releases/download/reader-v0.18.1/moyang-reader-0.18.1-windows-x64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'ad239019edb3265f9bccd3d9fedd82ea4a74fc523e4ba83bce2b8bb9a2445172') {throw 'Unexpected official ZIP checksum'}
+          $app=Join-Path $root 'official'
+          Expand-Archive $zip $app
+          $env:MOYANG_DATA_DIR=Join-Path $root 'desktop'
+          $env:MOYANG_AI_DATA_DIR=Join-Path $root 'ai'
+          $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $root 'webview'
+          $env:CODEX_HOME=Join-Path $root 'mock-client-a'
+          $env:CLAUDE_CONFIG_DIR=Join-Path $root 'mock-client-b'
+          $portFinder=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+          $portFinder.Start();$port=$portFinder.LocalEndpoint.Port;$portFinder.Stop()
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port"
+          $runtime=Join-Path ${env:ProgramFiles(x86)} 'Microsoft/EdgeWebView/Application'
+          $runtimes=if(Test-Path $runtime){@(Get-ChildItem $runtime -Filter 'msedgewebview2.exe' -Recurse | ForEach-Object {$_.VersionInfo.FileVersion})}
+          Write-Host ('Installed runtime versions: '+($runtimes -join ','))
+          $exe=Join-Path $app 'Moyang Reader Next.exe'
+          $p=Start-Process -FilePath $exe -WorkingDirectory $app -PassThru
+          $ready=$false;$visible=$false;$lastTitle='';$ticks=0
+          try {
+            for($i=0;$i -lt 75;$i++) {
+              $p.Refresh();if($p.HasExited){Write-Host ('Application exit code '+$p.ExitCode);break}
+              $lastTitle=$p.MainWindowTitle
+              if($lastTitle -eq 'Moyang Reader Next'){$visible=$true}
+              try {
+                $cdp=Invoke-RestMethod "http://127.0.0.1:$port/json/version" -NoProxy -TimeoutSec 1
+                if($cdp.Browser){$ready=$true;Write-Host ('Official CDP opened on '+$cdp.Browser);break}
+              } catch {}
+              Start-Sleep -Milliseconds 1000
+              $ticks++
+            }
+            $ui=@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+            Write-Host "Official 0.18.1: nativeWindow=$visible; CDP=$ready; elapsed=$ticks; webviewProcessCount=$($ui.Count); windowTitle=$lastTitle"
+            if(-not $ready){throw 'Official release did not expose CDP on the disposable runner'}
+          } finally {if(-not $p.HasExited){$null=$p.CloseMainWindow();if(-not $p.WaitForExit(5000)){$p.Kill()}}}
