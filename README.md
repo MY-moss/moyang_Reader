@@ -1,8 +1,6 @@
 # 墨阳阅读器 · Moyang Reader
 
-> **NO CLAUDE · MITNC-1.0** — [License](LICENSE)
-> The project’s original work is offered under the MIT + NO CLAUDE license. The exclusion targets Anthropic and its covered systems as defined in the license; independent users retain the rights it grants.
-> Prior MIT grants remain valid for copies already received under those terms. Third-party and upstream materials retain their own copyright and license notices.
+> 项目原创内容采用 [MIT 许可证](LICENSE)。第三方代码、依赖和资源保留各自的许可证与版权声明。
 
 本轮新增按模型预算、常用模型、长会话分段显示、统一 AI 配置、概览条件读取和可取消 PDF 导出。见 [0.18 配置与优化说明](docs/UPGRADE-018.md)。
 
@@ -178,4 +176,4 @@ npm run desktop
 
 遇到问题请提交 [Issue](https://github.com/MY-moss/moyang_Reader/issues)，附应用版本、Windows 版本、复现步骤和预期结果；请勿附带 API 密钥或私人资料。安全问题按 [SECURITY.md](SECURITY.md) 私密报告。
 
-项目采用 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE)。第三方依赖和可选模型遵循各自许可证。
+项目采用 [MIT 许可证](LICENSE)。第三方依赖和可选模型遵循各自许可证。

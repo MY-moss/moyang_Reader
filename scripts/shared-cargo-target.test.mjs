@@ -47,9 +47,11 @@ test("uses one stable managed cache outside the repository", () =>
 
 test("keeps an explicitly configured Cargo target unchanged", () => {
   const original = process.env.CARGO_TARGET_DIR;
-  process.env.CARGO_TARGET_DIR = "D:/moyang-explicit-target";
+  const repo = path.resolve(os.tmpdir(), "moyang-fixture-repo");
+  const explicitTarget = path.resolve(os.tmpdir(), "moyang-explicit-target");
+  process.env.CARGO_TARGET_DIR = explicitTarget;
   try {
-    assert.equal(resolveSharedCargoTargetDir("D:/repo"), path.resolve("D:/moyang-explicit-target"));
+    assert.equal(resolveSharedCargoTargetDir(repo), explicitTarget);
   } finally {
     if (original === undefined) delete process.env.CARGO_TARGET_DIR;
     else process.env.CARGO_TARGET_DIR = original;

@@ -1141,6 +1141,11 @@ test("switches and remembers the core interface locale", async ({ page }) => {
   await openSettingsMenu(page, "Settings");
   await page.getByRole("button", { name: "General & privacy", exact: true }).click();
   await expect(page.getByLabel("Interface language")).toHaveValue("en-US");
+  await page.getByRole("button", { name: "Storage locations", exact: true }).click();
+  const storage = page.getByRole("region", { name: "Storage locations", exact: true });
+  await expect(storage.getByRole("heading", { name: "Storage locations" })).toBeVisible();
+  await expect(storage).toContainText("To choose a drive or move data, open the Windows desktop app.");
+  await expect(storage.getByRole("button", { name: "Save and move" })).toHaveCount(0);
 });
 
 test("keeps remote images off until the local privacy setting is enabled", async ({ page }) => {
@@ -1178,7 +1183,12 @@ test("keeps remote images off until the local privacy setting is enabled", async
   await expect(page.getByRole("checkbox", { name: "允许远程图片" })).toBeChecked();
 });
 
-test("opens external links outside the reader window", async ({ page }) => {
+test("opens external links outside the reader window", async ({ page, context }) => {
+  const destination = "https://example.com/reference";
+  // Exercise off-origin navigation without depending on a public host or its TLS setup.
+  await context.route(destination, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>External reference fixture</title>" }),
+  );
   await page.goto("/");
 
   await openForEditing(page, () =>
@@ -1194,7 +1204,8 @@ test("opens external links outside the reader window", async ({ page }) => {
   await page.getByRole("link", { name: "打开外部链接" }).click();
   const popup = await popupPromise;
 
-  await expect(popup).toHaveURL("https://example.com/reference");
+  await expect(popup).toHaveURL(destination);
+  await expect(popup).toHaveTitle("External reference fixture");
   await expect(page).toHaveTitle("Moyang Reader");
 });
 
