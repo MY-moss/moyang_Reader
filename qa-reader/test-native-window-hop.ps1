@@ -123,8 +123,19 @@ function Close-MainWindow([Diagnostics.Process]$app,[string]$label) {
     $app.Refresh()
     Assert-True (-not $app.HasExited) "$label exited before a clean close."
     Assert-True ($app.CloseMainWindow()) "$label could not receive WM_CLOSE."
-    Assert-True ($app.WaitForExit(30000)) "$label did not close in 30 seconds."
-    Assert-True ($app.ExitCode -eq 0) "$label exited with code $($app.ExitCode)."
+    $didClose=$app.WaitForExit(30000)
+    if (-not $didClose) {
+        # Preserve an honest native close failure, while allowing independent
+        # migration/data coverage to proceed on our identified disposable exe.
+        $image=$app.Path; Assert-True ($image -and $image.StartsWith($root + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) 'Unexpected executable path; will not stop it.'
+        $message="$label did not exit in 30 seconds after WM_CLOSE; controlled stop used on the isolated test process."
+        Write-Warning $message
+        $stages.Add([ordered]@{stage=$label; cleanExit=$false; warning=$message})
+        $app.Kill(); $app.WaitForExit()
+    } else {
+        Assert-True ($app.ExitCode -eq 0) "$label exited with code $($app.ExitCode)."
+        $stages.Add([ordered]@{stage=$label; cleanExit=$true; exitCode=$app.ExitCode})
+    }
     for ($i=0; $i -lt 20 -and @(ReaderProcesses).Count -gt 0; $i++) { Start-Sleep -Milliseconds 250 }
     Assert-True (@(ReaderProcesses).Count -eq 0) "$label left another Reader process."
 }
@@ -151,7 +162,7 @@ function Read-PersistedSettings {
     # The runner's Python stdlib SQLite reads the real database in read-only
     # mode. If no preferences row exists, inspect the valid legacy JSON.
     # Never hide a corrupt database or invalid JSON with another fallback.
-    $python = (Get-Command python -CommandType Application -ErrorAction Stop).Source
+    $python = @(Get-Command python -CommandType Application -ErrorAction Stop)[0].Source
     $code = @'
 import json
 import pathlib
@@ -259,11 +270,14 @@ try {
     Assert-Manifest $next $candidateVersion
     Assert-True ((Hash-File $entry) -ceq $originalHash -and (Hash-File $candidateExe) -ceq $candidateHash) 'Production binary contents changed.'
     $stage = 'complete'
+    $closeWarnings=@($stages | Where-Object { $_.Contains('cleanExit') -and -not $_.cleanExit })
+    $outcome=if ($closeWarnings.Count) {'PARTIAL: window/data transitions completed; graceful exit did not always pass'} else {'PASS'}
     [ordered]@{
-        result='PASS'; old=$oldVersion; candidate=$candidateVersion; officialZipSha256=$oldZipHash
+        result=$outcome; old=$oldVersion; candidate=$candidateVersion; officialZipSha256=$oldZipHash
         verified=$stages
         notTested=@('Content rendering or visual correctness within the native window','GUI settings or document interactions','MCP stdio protocol (used real shipped CLI)','Live signed remote update delivery','Application signing')
     } | ConvertTo-Json -Depth 10
+    if ($closeWarnings.Count) { throw ('Native close warnings: '+$closeWarnings.Count) }
 } catch {
     $diagnostic = $_.Exception.Message
     [ordered]@{ result='FAIL'; failedStage=$stage; diagnostic=$diagnostic; observed=$stages; warning='No full upgrade/rollback success is inferred from partial observations.' } | ConvertTo-Json -Depth 10
